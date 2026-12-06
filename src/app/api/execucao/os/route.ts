@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { isAdminRole, canIssueOrder, getUserDesignatedContext } from '@/lib/rbac';
 import { reservarProximoSequencial } from '@/lib/sequencial-documento';
-import { notificarPcaExecucao } from '@/lib/pca-integration-client';
+import { notificarPcaExecucao, notificarPcaExecucaoConsolidada } from '@/lib/pca-integration-client';
 import crypto from 'crypto';
 
 export async function GET(request: NextRequest) {
@@ -398,6 +398,12 @@ export async function PUT(request: NextRequest) {
         fiscalAdm: true,
       },
     });
+
+    if (updated.contratoId) {
+      notificarPcaExecucaoConsolidada(updated.contratoId).catch((e) =>
+        console.warn('Aviso ao sincronizar OS/OC concluída com PCA:', e),
+      );
+    }
 
     return NextResponse.json({ success: true, ordem: updated });
   } catch (error: any) {

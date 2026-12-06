@@ -259,6 +259,11 @@ model Contrato {
   fornecedorId                String
   fornecedor                  Fornecedor     @relation(fields: [fornecedorId], references: [id])
   origemPcaConsolidacaoId     String?        // ID da consolidação técnica originária no PCA
+  pcaAnoVinculado             Int?           // Ano do PCA vinculado (ex.: 2027)
+  pcaCodigoPncp               String?        // Código PNCP no PCA vinculado (ex.: 925543-149/2027)
+  pcaValorPlanejado           Float?         // Valor planejado no PCA do exercício
+  pcaIntencaoProrrogacaoMeses Int?           // Prazo de prorrogação pretendido declarado no PCA
+  pcaJustificativaSemVinculo  String?        // Justificativa formal caso contrato seja exceção fora do PCA
   etapaFluxoPosHomologacao    String?        @default("VIGENTE") // "AGUARDANDO_EMPENHO", "AGUARDANDO_DESIGNACAO_PROAD", "AGUARDANDO_UCI", "AGUARDANDO_ELABORACAO_CONTRATO", "EXECUCAO_DIRETA_EMPENHO", "VIGENTE"
   exigeContratoFormal         Boolean        @default(true)
   dataRegistroEmpenho         DateTime?

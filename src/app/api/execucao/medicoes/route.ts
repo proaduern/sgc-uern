@@ -9,7 +9,7 @@ import {
   getUserDesignatedContext,
 } from '@/lib/rbac';
 import { registrarAuditoria } from '@/lib/auditClient';
-import { notificarPcaExecucao } from '@/lib/pca-integration-client';
+import { notificarPcaExecucao, notificarPcaExecucaoConsolidada } from '@/lib/pca-integration-client';
 import { notificarPatrimonioEstoque } from '@/lib/patrimonio-integration-client';
 
 export async function GET(request: NextRequest) {
@@ -192,6 +192,10 @@ export async function POST(request: NextRequest) {
       rota: '/api/execucao/medicoes',
     });
 
+    notificarPcaExecucaoConsolidada(medicao.contratoId).catch((e) =>
+      console.warn('Aviso ao sincronizar medição com PCA:', e),
+    );
+
     return NextResponse.json({ success: true, medicao }, { status: 201 });
   } catch (error: any) {
     console.error('Erro ao cadastrar medição:', error);
@@ -317,6 +321,11 @@ export async function PATCH(request: NextRequest) {
           dataAtesto: updated.dataRecebimentoDefinitivo || updated.dataRecebimentoProvisorio,
           numeroNotaFiscal: updated.numeroNotaFiscal,
         }).catch((e) => console.warn("Aviso ao notificar PCA:", e));
+
+        // Atualiza a barrinha de percentual de execução no PCA consolidado
+        notificarPcaExecucaoConsolidada(contrato.id).catch((e) =>
+          console.warn("Aviso ao sincronizar % de execução no PCA:", e),
+        );
 
         // Retroalimentação automática para o Controle de Estoque e Entregas (Patrimônio - DMP)
         if (acao === "ATESTE_PROVISORIO" || acao === "RECEBIMENTO_PROVISORIO_TECNICO") {

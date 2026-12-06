@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { isAdminRole } from '@/lib/rbac';
 import { registrarAuditoria } from '@/lib/auditClient';
+import { notificarPcaExecucaoConsolidada } from '@/lib/pca-integration-client';
 
 export async function GET(request: NextRequest) {
   try {
@@ -215,6 +216,12 @@ export async function POST(request: NextRequest) {
       contaVinculadaProcessoSei,
       contaVinculadaStatusConta,
       contaVinculadaObservacoes,
+      // Trava T6 — Vínculo com o PCA
+      origemPcaConsolidacaoId,
+      pcaAnoVinculado,
+      pcaCodigoPncp,
+      pcaValorPlanejado,
+      pcaJustificativaSemVinculo,
     } = body;
 
     // Validações Essenciais
@@ -355,6 +362,17 @@ export async function POST(request: NextRequest) {
           contaVinculadaProcessoSei: contaVinculadaProcessoSei || null,
           contaVinculadaStatusConta: contaVinculadaStatusConta || 'AGUARDANDO_ABERTURA',
           contaVinculadaObservacoes: contaVinculadaObservacoes || null,
+          // Trava T6 — Vínculo Formal com o PCA
+          origemPcaConsolidacaoId: origemPcaConsolidacaoId ? String(origemPcaConsolidacaoId).trim() : null,
+          pcaAnoVinculado: pcaAnoVinculado ? parseInt(String(pcaAnoVinculado), 10) : null,
+          pcaCodigoPncp: pcaCodigoPncp ? String(pcaCodigoPncp).trim() : null,
+          pcaValorPlanejado:
+            pcaValorPlanejado !== undefined && pcaValorPlanejado !== null && pcaValorPlanejado !== ''
+              ? parseFloat(String(pcaValorPlanejado))
+              : null,
+          pcaJustificativaSemVinculo: pcaJustificativaSemVinculo
+            ? String(pcaJustificativaSemVinculo).trim()
+            : null,
         },
       });
 
@@ -489,6 +507,13 @@ export async function POST(request: NextRequest) {
       },
       rota: '/api/contratos',
     });
+
+    // Se o contrato foi vinculado a uma demanda do PCA (Trava T6), notifica o PCA com o snapshot inicial
+    if (novoContrato.origemPcaConsolidacaoId) {
+      notificarPcaExecucaoConsolidada(novoContrato.id, novoContrato.pcaAnoVinculado ?? undefined).catch((e) =>
+        console.warn('[SGC→PCA] Falha ao notificar PCA após cadastro do contrato:', e)
+      );
+    }
 
     return NextResponse.json({ success: true, contrato: novoContrato }, { status: 201 });
   } catch (error: any) {

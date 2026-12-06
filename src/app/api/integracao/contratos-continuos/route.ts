@@ -8,6 +8,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const anoPcaParam = searchParams.get('anoPca');
     const anoPca = anoPcaParam ? parseInt(anoPcaParam, 10) : new Date().getFullYear();
+    const incluirTodosAtivos = searchParams.get('incluirTodosAtivos') === '1';
 
     const authHeader = request.headers.get('authorization');
     const serviceKey = process.env.PROAD_SERVICE_KEY || 'proad_interop_internal_service_key_2026_uern';
@@ -17,17 +18,19 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Chave de integração PROAD inválida.' }, { status: 401 });
     }
 
-    // Busca contratos ativos de natureza contínua ou terceirização
+    // Busca contratos ativos (quando incluirTodosAtivos=1, inclui serviços e fornecimentos ativos para vínculo direto no PCA)
     const contratos = await prisma.contrato.findMany({
-      where: {
-        status: 'ATIVO',
-        OR: [
-          { tipoVigencia: 'CONTINUADO' },
-          { tipoContrato: 'FORNECIMENTO_CONTINUADO' },
-          { tipoContrato: 'SERVICO_COM_DEDICACAO_TERCEIRIZACAO' },
-          { tipoContrato: 'LOCACAO_IMOVEL' },
-        ],
-      },
+      where: incluirTodosAtivos
+        ? { status: 'ATIVO' }
+        : {
+            status: 'ATIVO',
+            OR: [
+              { tipoVigencia: 'CONTINUADO' },
+              { tipoContrato: 'FORNECIMENTO_CONTINUADO' },
+              { tipoContrato: 'SERVICO_COM_DEDICACAO_TERCEIRIZACAO' },
+              { tipoContrato: 'LOCACAO_IMOVEL' },
+            ],
+          },
       include: {
         fornecedor: {
           select: {
@@ -94,6 +97,11 @@ export async function GET(request: NextRequest) {
         tipoDemandaSugerida,
         venceNoAnoPca,
         vigenciaAdentraAnoPca,
+        origemPcaConsolidacaoId: c.origemPcaConsolidacaoId,
+        pcaAnoVinculado: c.pcaAnoVinculado,
+        pcaCodigoPncp: c.pcaCodigoPncp,
+        pcaValorPlanejado: c.pcaValorPlanejado,
+        pcaIntencaoProrrogacaoMeses: c.pcaIntencaoProrrogacaoMeses,
         sugestaoDfd: {
           descricaoSumaria: `${tipoDemandaSugerida === 'RENOVACAO' ? 'Renovação' : 'Nova Contratação'} - ${c.objeto}`,
           justificativa: `Continuidade da prestação de serviços vinculados ao ${c.numeroContrato || 'Contrato'} (Processo SEI ${c.processoSeiMae}). Fornecedor: ${c.fornecedor.razaoSocial} (CNPJ ${c.fornecedor.cnpj}). Vencimento atual da vigência em ${dataFim.toLocaleDateString('pt-BR')}.`,

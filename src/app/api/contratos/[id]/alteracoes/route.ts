@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { TipoAlteracaoContratual } from '@prisma/client';
 import { registrarAuditoria } from '@/lib/auditClient';
+import { notificarPcaExecucaoConsolidada } from '@/lib/pca-integration-client';
 
 export async function GET(
   request: NextRequest,
@@ -483,6 +484,11 @@ export async function POST(
       },
       rota: `/api/contratos/${contratoId}/alteracoes`,
     });
+
+    // TRAVA T5: propaga automaticamente nova vigência/valor após aditivo ou repactuação para o PCA
+    notificarPcaExecucaoConsolidada(contratoId).catch((e) =>
+      console.warn('Aviso ao propagar aditivo para o PCA:', e),
+    );
 
     return NextResponse.json({
       success: true,

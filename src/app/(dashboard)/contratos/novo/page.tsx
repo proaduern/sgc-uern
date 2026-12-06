@@ -55,10 +55,34 @@ function NovoContratoForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const rascunhoParam = searchParams.get('rascunhoId');
+  const pcaConsolidacaoParam = searchParams.get('consolidacaoId') || '';
+  const pcaAnoParam = Number(searchParams.get('pcaAno') || '2027') || 2027;
   const [fornecedores, setFornecedores] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showUploadPdfModal, setShowUploadPdfModal] = useState(false);
+
+  // Vínculo com o PCA (Trava T6 — Integridade PCA ↔ SGC)
+  const [pcaAnoSelecao, setPcaAnoSelecao] = useState<number>(pcaAnoParam);
+  const [pcaDemandas, setPcaDemandas] = useState<Array<{
+    consolidacaoId: string;
+    pcaAno: number;
+    categoriaNome: string;
+    setorTecnicoNome: string;
+    tituloObjeto: string;
+    codigoPncp: string | null;
+    valorPlanejado: number;
+    renovacaoStatus: string | null;
+    sgcContratoId: string | null;
+    sgcNumeroContrato: string | null;
+  }>>([]);
+  const [pcaCarregando, setPcaCarregando] = useState(false);
+  const [pcaConectado, setPcaConectado] = useState(true);
+  const [pcaAviso, setPcaAviso] = useState<string | null>(null);
+  const [pcaBusca, setPcaBusca] = useState('');
+  const [origemPcaConsolidacaoId, setOrigemPcaConsolidacaoId] = useState(pcaConsolidacaoParam);
+  const [semVinculoPca, setSemVinculoPca] = useState(false);
+  const [pcaJustificativaSemVinculo, setPcaJustificativaSemVinculo] = useState('');
 
   // Fornecedor Selection / New
   const [isNovoFornecedor, setIsNovoFornecedor] = useState(false);
@@ -423,6 +447,50 @@ function NovoContratoForm() {
         .catch(console.error);
     }
   }, [rascunhoParam]);
+
+  // Carregar demandas planejadas no PCA para o ano selecionado (Trava T6)
+  useEffect(() => {
+    let ativo = true;
+    setPcaCarregando(true);
+    setPcaAviso(null);
+    fetch(`/api/integracao/pca/demandas?ano=${pcaAnoSelecao}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (!ativo) return;
+        setPcaConectado(d.pcaConectado !== false);
+        setPcaDemandas(Array.isArray(d.demandas) ? d.demandas : []);
+        if (d.aviso) setPcaAviso(d.aviso);
+      })
+      .catch(() => {
+        if (!ativo) return;
+        setPcaConectado(false);
+        setPcaDemandas([]);
+        setPcaAviso('Não foi possível consultar o PCA agora.');
+      })
+      .finally(() => {
+        if (ativo) setPcaCarregando(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [pcaAnoSelecao]);
+
+  const pcaDemandaSelecionada = useMemo(
+    () => pcaDemandas.find((d) => d.consolidacaoId === origemPcaConsolidacaoId) || null,
+    [pcaDemandas, origemPcaConsolidacaoId]
+  );
+
+  const pcaDemandasFiltradas = useMemo(() => {
+    const q = pcaBusca.trim().toLowerCase();
+    if (!q) return pcaDemandas;
+    return pcaDemandas.filter(
+      (d) =>
+        d.tituloObjeto.toLowerCase().includes(q) ||
+        d.categoriaNome.toLowerCase().includes(q) ||
+        d.setorTecnicoNome.toLowerCase().includes(q) ||
+        (d.codigoPncp || '').toLowerCase().includes(q)
+    );
+  }, [pcaDemandas, pcaBusca]);
 
   // Helper para cálculo da quantidade de anos a partir das datas
   const calcularAnosPorDatas = (inicio: string, fim: string): number => {
@@ -904,6 +972,23 @@ function NovoContratoForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    // Trava T6 — Integridade PCA ↔ SGC
+    if (!semVinculoPca && !origemPcaConsolidacaoId) {
+      setError(
+        'Vínculo obrigatório com o PCA (Trava T6): selecione a demanda correspondente do PCA na seção "Vínculo com o PCA" ou marque a opção excepcional com justificativa formal.'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (semVinculoPca && pcaJustificativaSemVinculo.trim().length < 10) {
+      setError(
+        'Para cadastrar contrato sem vínculo ao PCA, informe uma justificativa formal com pelo menos 10 caracteres.'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -963,6 +1048,12 @@ function NovoContratoForm() {
         contaVinculadaProcessoSei: contaVinculadaProcessoSei || null,
         contaVinculadaStatusConta: contaVinculadaStatusConta || null,
         contaVinculadaObservacoes: contaVinculadaObservacoes || null,
+        // Trava T6 — Vínculo com o PCA
+        origemPcaConsolidacaoId: semVinculoPca ? null : (origemPcaConsolidacaoId || null),
+        pcaAnoVinculado: semVinculoPca ? null : (origemPcaConsolidacaoId ? pcaAnoSelecao : null),
+        pcaCodigoPncp: semVinculoPca ? null : (pcaDemandaSelecionada?.codigoPncp || null),
+        pcaValorPlanejado: semVinculoPca ? null : (pcaDemandaSelecionada?.valorPlanejado ?? null),
+        pcaJustificativaSemVinculo: semVinculoPca ? pcaJustificativaSemVinculo.trim() : null,
         itens: itens.map((it) => {
           const isDemo = regimeExecucao === 'DEDICACAO_EXCLUSIVA'
             ? true
@@ -1401,6 +1492,165 @@ function NovoContratoForm() {
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600"
             />
           </div>
+        </div>
+
+        {/* SEÇÃO 2B: VÍNCULO COM O PCA (TRAVA T6 — INTEGRIDADE PCA ↔ SGC) */}
+        <div className="bg-white rounded-2xl p-6 border-2 border-indigo-200 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-3">
+            <div className="flex items-center space-x-2 text-sm font-bold text-indigo-950">
+              <ShieldCheck className="w-4 h-4 text-indigo-700" />
+              <span>2B. Vínculo com o PCA — Integridade PCA ↔ SGC (Obrigatório)</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-semibold text-slate-600">Exercício PCA:</span>
+              <select
+                value={pcaAnoSelecao}
+                onChange={(e) => {
+                  setPcaAnoSelecao(Number(e.target.value));
+                  setOrigemPcaConsolidacaoId('');
+                }}
+                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-900"
+              >
+                <option value={2026}>PCA 2026</option>
+                <option value={2027}>PCA 2027</option>
+                <option value={2028}>PCA 2028</option>
+              </select>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Todo contrato cadastrado no SGC deve estar vinculado à respectiva demanda do <strong>Plano de Contratações Anual (PCA)</strong> para espelhamento automático da barra de execução e rastreabilidade orçamentária, salvo exceção legal formalmente justificada.
+          </p>
+
+          {pcaAviso && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              {pcaAviso}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-3">
+            <label
+              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer transition ${
+                !semVinculoPca
+                  ? 'border-indigo-500 bg-indigo-50 text-indigo-950'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              <input
+                type="radio"
+                name="modoVinculoPca"
+                checked={!semVinculoPca}
+                onChange={() => setSemVinculoPca(false)}
+              />
+              <span>Vincular a uma demanda do PCA {pcaAnoSelecao}</span>
+            </label>
+
+            <label
+              className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer transition ${
+                semVinculoPca
+                  ? 'border-amber-500 bg-amber-50 text-amber-950'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+            >
+              <input
+                type="radio"
+                name="modoVinculoPca"
+                checked={semVinculoPca}
+                onChange={() => {
+                  setSemVinculoPca(true);
+                  setOrigemPcaConsolidacaoId('');
+                }}
+              />
+              <span>Exceção legal (contrato fora do PCA)</span>
+            </label>
+          </div>
+
+          {!semVinculoPca ? (
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={pcaBusca}
+                  onChange={(e) => setPcaBusca(e.target.value)}
+                  placeholder="Filtrar demanda do PCA por objeto, categoria, setor técnico ou ID PNCP..."
+                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <select
+                value={origemPcaConsolidacaoId}
+                onChange={(e) => setOrigemPcaConsolidacaoId(e.target.value)}
+                disabled={pcaCarregando || !pcaConectado}
+                className="w-full px-3 py-2.5 bg-white border border-indigo-200 rounded-xl text-xs font-medium text-slate-800 outline-none focus:border-indigo-600"
+              >
+                <option value="">
+                  {pcaCarregando
+                    ? `Carregando demandas do PCA ${pcaAnoSelecao}...`
+                    : `— Selecione a demanda planejada no PCA ${pcaAnoSelecao} (${pcaDemandasFiltradas.length} disponíveis) —`}
+                </option>
+                {pcaDemandasFiltradas.map((d) => {
+                  const jaVinculada = Boolean(d.sgcContratoId);
+                  return (
+                    <option key={d.consolidacaoId} value={d.consolidacaoId} disabled={jaVinculada}>
+                      {d.tituloObjeto} • {d.setorTecnicoNome}
+                      {d.codigoPncp ? ` • PNCP ${d.codigoPncp}` : ''}
+                      {` • R$ ${Number(d.valorPlanejado || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`}
+                      {jaVinculada ? ` [Já vinculada ao CT ${d.sgcNumeroContrato || 'SGC'}]` : ''}
+                    </option>
+                  );
+                })}
+              </select>
+
+              {pcaDemandaSelecionada && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-700 block">Demanda PCA {pcaAnoSelecao}</span>
+                    <span className="font-bold">{pcaDemandaSelecionada.tituloObjeto}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-700 block">Setor Técnico / PNCP</span>
+                    <span>
+                      {pcaDemandaSelecionada.setorTecnicoNome}
+                      {pcaDemandaSelecionada.codigoPncp ? ` • ${pcaDemandaSelecionada.codigoPncp}` : ''}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-emerald-700 block">Valor Planejado no PCA</span>
+                    <span className="font-bold">
+                      R$ {Number(pcaDemandaSelecionada.valorPlanejado || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Dispensa emergencial (art. 75, VIII, Lei 14.133/2021) — superveniência não prevista no PCA.',
+                  'Contrato legado vigente firmado em exercício anterior à integração do PCA.',
+                  'Contratação custeada integralmente por convênio/termo de cooperação externo.',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setPcaJustificativaSemVinculo(preset)}
+                    className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100"
+                  >
+                    {preset.slice(0, 48)}...
+                  </button>
+                ))}
+              </div>
+              <textarea
+                rows={2}
+                value={pcaJustificativaSemVinculo}
+                onChange={(e) => setPcaJustificativaSemVinculo(e.target.value)}
+                placeholder="Informe a fundamentação legal/administrativa para cadastrar este contrato sem vínculo ao PCA (mín. 10 caracteres)..."
+                className="w-full px-3 py-2 bg-amber-50/40 border border-amber-300 rounded-xl text-xs outline-none focus:border-amber-600"
+              />
+            </div>
+          )}
         </div>
 
         {/* SEÇÃO 3: VIGÊNCIA, VALORES E CLASSIFICAÇÃO NORMATIVA */}

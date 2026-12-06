@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Bell, LogOut, User as UserIcon, Shield, ChevronDown } from 'lucide-react';
+import { Bell, Building2, LogOut, User as UserIcon, ChevronDown } from 'lucide-react';
+import Link from 'next/link';
 
 interface NavbarProps {
   user: {
@@ -46,51 +47,61 @@ export default function Navbar({ user }: NavbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 md:px-8 flex items-center justify-between shadow-sm">
-      <div className="flex items-center space-x-3">
-        <div className="flex items-center space-x-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[#003366] text-white flex items-center justify-center font-bold text-sm shadow">
-            U
-          </div>
-          <div>
-            <span className="font-bold text-slate-800 text-sm md:text-base leading-tight block">
-              SGC - UERN
-            </span>
-            <span className="text-[10px] text-slate-400 font-medium tracking-wide uppercase block">
-              Gestão de Contratos e Atas
-            </span>
-          </div>
-        </div>
+    <header className="sticky top-0 z-30 h-[54px] bg-[#353C7C] border-b-[2.5px] border-[#009FDF] px-4 md:px-6 flex items-center justify-between gap-4 text-white shadow-md">
+      <div className="flex items-center gap-3.5 shrink-0">
+        <Link href="/" className="flex flex-col items-start leading-none group">
+          <img
+            src="/logo-uern-branca.png"
+            alt="UERN"
+            className="h-[19px] w-auto object-contain transition-opacity group-hover:opacity-90"
+          />
+          <span className="mt-1 text-[9px] font-bold uppercase tracking-[0.13em] text-[#C7E8FA] whitespace-nowrap">
+            Subsistema SGC
+          </span>
+        </Link>
+        <div className="hidden h-7 w-px bg-white/20 md:block" />
+        <span className="hidden md:inline-block text-xs font-semibold text-white/90 whitespace-nowrap">
+          Gestão de Contratos e Atas • PROAD
+        </span>
       </div>
 
-      <div className="flex items-center space-x-4">
+      <div className="flex items-center gap-2.5 shrink-0">
+        <a
+          href="https://portal-proad.vercel.app/hub"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/25 bg-white/10 px-2.5 text-[11.5px] font-bold text-white transition hover:bg-white/20 whitespace-nowrap"
+          title="Voltar ao Painel Geral de Sistemas (Portal PROAD)"
+        >
+          <Building2 className="h-3.5 w-3.5 text-[#7DD3FC]" />
+          <span className="hidden sm:inline">Portal PROAD</span>
+        </a>
+
         {/* Notification Bell */}
         <button
           title="Notificações e Alertas"
-          className="relative p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
+          className="relative p-2 rounded-lg text-white/80 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
         >
-          <Bell className="w-5 h-5" />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-500 rounded-full ring-2 ring-white" />
+          <Bell className="w-4 h-4" />
+          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-amber-400 rounded-full ring-2 ring-[#353C7C]" />
         </button>
 
         {/* User Dropdown */}
         <div className="relative">
           <button
             onClick={() => setDropdownOpen(!dropdownOpen)}
-            className="flex items-center space-x-3 p-1.5 rounded-xl hover:bg-slate-100 transition-colors text-left cursor-pointer"
+            className="flex h-[34px] items-center gap-2 pl-1.5 pr-2.5 rounded-lg border border-white/20 bg-white/10 hover:bg-white/20 transition-colors text-left cursor-pointer"
           >
-            <div className="w-9 h-9 rounded-xl bg-blue-100 text-[#003366] flex items-center justify-center font-bold text-sm border border-blue-200">
-              <UserIcon className="w-4 h-4" />
+            <div className="w-6 h-6 rounded-md bg-[#009FDF] text-white flex items-center justify-center font-bold text-xs">
+              <UserIcon className="w-3.5 h-3.5" />
             </div>
-            <div className="hidden md:block">
-              <div className="text-xs font-bold text-slate-800 leading-tight">
+            <div className="hidden md:block leading-tight">
+              <div className="max-w-[150px] truncate text-[11.5px] font-bold text-white">
                 {user.nome}
               </div>
-              <div className="text-[11px] text-blue-600 font-medium leading-tight mt-0.5">
+              <div className="max-w-[150px] truncate text-[9.5px] text-[#C7E8FA] font-medium">
                 {formatRole(user.role)}
               </div>
             </div>
-            <ChevronDown className="w-4 h-4 text-slate-400 hidden md:block" />
+            <ChevronDown className="w-3.5 h-3.5 text-white/75 hidden md:block" />
           </button>
 
           {dropdownOpen && (

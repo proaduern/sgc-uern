@@ -1,6 +1,14 @@
 import type { Metadata } from 'next';
+import { Lato } from 'next/font/google';
 import './globals.css';
 import PdfAutenticacaoInit from '@/components/PdfAutenticacaoInit';
+
+const lato = Lato({
+  subsets: ['latin'],
+  weight: ['400', '700', '900'],
+  variable: '--font-lato',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'SGC-UERN | Sistema de Gestão de Contratos e Atas',
@@ -13,8 +21,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="pt-BR">
-      <body className="min-h-screen bg-slate-50 text-slate-900">
+    <html lang="pt-BR" className={lato.variable}>
+      <body className="min-h-screen bg-slate-50 text-slate-900" style={{ fontFamily: 'var(--font-lato), Lato, sans-serif' }}>
         <PdfAutenticacaoInit modulo="SGC_DOCUMENTO" />
         {children}
       </body>

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { isAdminRole } from '@/lib/rbac';
 
 export async function GET(request: NextRequest) {
   try {
@@ -8,7 +9,7 @@ export async function GET(request: NextRequest) {
     if (!session) return NextResponse.json({ error: 'Não autorizado' }, { status: 401 });
 
     const rascunhos = await prisma.contratoRascunho.findMany({
-      where: { usuarioId: session.id },
+      where: isAdminRole(session.role) ? {} : { usuarioId: session.id },
       orderBy: { updatedAt: 'desc' },
     });
 
@@ -29,7 +30,7 @@ export async function POST(request: NextRequest) {
     let rascunho;
     if (id) {
       const existing = await prisma.contratoRascunho.findFirst({
-        where: { id, usuarioId: session.id },
+        where: isAdminRole(session.role) ? { id } : { id, usuarioId: session.id },
       });
       if (existing) {
         rascunho = await prisma.contratoRascunho.update({

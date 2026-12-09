@@ -9,6 +9,7 @@ export async function GET(request: NextRequest) {
     const anoPcaParam = searchParams.get('anoPca');
     const anoPca = anoPcaParam ? parseInt(anoPcaParam, 10) : new Date().getFullYear();
     const incluirTodosAtivos = searchParams.get('incluirTodosAtivos') === '1';
+    const incluirRascunhos = searchParams.get('incluirRascunhos') === '1';
 
     const authHeader = request.headers.get('authorization');
     const serviceKey = process.env.PROAD_SERVICE_KEY || 'proad_interop_internal_service_key_2026_uern';
@@ -102,6 +103,10 @@ export async function GET(request: NextRequest) {
         pcaCodigoPncp: c.pcaCodigoPncp,
         pcaValorPlanejado: c.pcaValorPlanejado,
         pcaIntencaoProrrogacaoMeses: c.pcaIntencaoProrrogacaoMeses,
+        pcaRecorrenteId: c.pcaRecorrenteId,
+        pcaRecorrenteTitulo: c.pcaRecorrenteTitulo,
+        pcaRecorrenteCategoria: c.pcaRecorrenteCategoria,
+        pcaRecorrenteUnidade: c.pcaRecorrenteUnidade,
         sugestaoDfd: {
           descricaoSumaria: `${tipoDemandaSugerida === 'RENOVACAO' ? 'Renovação' : 'Nova Contratação'} - ${c.objeto}`,
           justificativa: `Continuidade da prestação de serviços vinculados ao ${c.numeroContrato || 'Contrato'} (Processo SEI ${c.processoSeiMae}). Fornecedor: ${c.fornecedor.razaoSocial} (CNPJ ${c.fornecedor.cnpj}). Vencimento atual da vigência em ${dataFim.toLocaleDateString('pt-BR')}.`,
@@ -164,6 +169,70 @@ export async function GET(request: NextRequest) {
       orderBy: { nome: 'asc' },
     });
 
+    let rascunhosDisponiveis: Array<{
+      id: string;
+      origem: 'RASCUNHO';
+      tituloIdentificador: string;
+      numeroContrato: string;
+      processoSeiMae: string;
+      objeto: string;
+      fornecedorNome: string;
+      fornecedorCnpj: string;
+      vigenciaInicio: string | null;
+      vigenciaFim: string | null;
+      anosVigencia: number;
+      valorGlobal: number;
+      valorAnualizadoEstimado: number;
+      status: 'RASCUNHO';
+      pcaRecorrenteId: string | null;
+      pcaRecorrenteTitulo: string | null;
+      pcaRecorrenteCategoria: string | null;
+      pcaRecorrenteUnidade: string | null;
+    }> = [];
+
+    if (incluirRascunhos) {
+      const rascunhosRaw = await prisma.contratoRascunho.findMany({
+        orderBy: { updatedAt: 'desc' },
+      });
+      rascunhosDisponiveis = rascunhosRaw.map((r) => {
+        const d: any = (r.dados && typeof r.dados === 'object') ? r.dados : {};
+        const vGlobal = Number(d.valorGlobal) || 0;
+        const anos = Number(d.anosVigencia) > 0 ? Number(d.anosVigencia) : 1;
+        const vAnual =
+          d.valorAnual != null && Number(d.valorAnual) >= 0
+            ? Number(d.valorAnual)
+            : anos > 0
+              ? Math.round((vGlobal / anos) * 100) / 100
+              : vGlobal;
+        const fornNome =
+          d.fornecedorNovo?.razaoSocial ||
+          d.fornecedorNome ||
+          r.tituloIdentificador ||
+          'Fornecedor em rascunho';
+        const fornCnpj = d.fornecedorNovo?.cnpj || d.fornecedorCnpj || '';
+        return {
+          id: r.id,
+          origem: 'RASCUNHO',
+          tituloIdentificador: r.tituloIdentificador || r.numeroContrato || 'Rascunho sem título',
+          numeroContrato: r.numeroContrato || d.numeroContrato || 'S/N (Rascunho)',
+          processoSeiMae: r.processoSei || d.processoSeiMae || '',
+          objeto: r.objeto || d.objeto || '',
+          fornecedorNome: String(fornNome),
+          fornecedorCnpj: String(fornCnpj),
+          vigenciaInicio: d.vigenciaInicio ? String(d.vigenciaInicio) : null,
+          vigenciaFim: d.vigenciaFim ? String(d.vigenciaFim) : null,
+          anosVigencia: anos,
+          valorGlobal: vGlobal,
+          valorAnualizadoEstimado: vAnual,
+          status: 'RASCUNHO',
+          pcaRecorrenteId: d.pcaRecorrenteId || null,
+          pcaRecorrenteTitulo: d.pcaRecorrenteTitulo || null,
+          pcaRecorrenteCategoria: d.pcaRecorrenteCategoria || null,
+          pcaRecorrenteUnidade: d.pcaRecorrenteUnidade || null,
+        };
+      });
+    }
+
     return NextResponse.json({
       timestamp: new Date().toISOString(),
       anoPcaReferencia: anoPca,
@@ -171,6 +240,7 @@ export async function GET(request: NextRequest) {
       totalImpactamAnoPca: contratosRelevantes.length,
       contratos: contratosRelevantes,
       todosContratosContinuados: contratosProjetados,
+      rascunhosDisponiveis,
       processosPosHomologacao,
       servidoresDisponiveis,
     });

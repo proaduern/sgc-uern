@@ -264,6 +264,10 @@ model Contrato {
   pcaValorPlanejado           Float?         // Valor planejado no PCA do exercício
   pcaIntencaoProrrogacaoMeses Int?           // Prazo de prorrogação pretendido declarado no PCA
   pcaJustificativaSemVinculo  String?        // Justificativa formal caso contrato seja exceção fora do PCA
+  pcaRecorrenteId             String?        // ID da DemandaRecorrente vinculada no PCA (serviços contínuos 2028+)
+  pcaRecorrenteTitulo         String?        // Título da demanda recorrente no PCA
+  pcaRecorrenteCategoria      String?        // Categoria da demanda recorrente no PCA
+  pcaRecorrenteUnidade        String?        // Unidade demandante da demanda recorrente no PCA
   etapaFluxoPosHomologacao    String?        @default("VIGENTE") // "AGUARDANDO_EMPENHO", "AGUARDANDO_DESIGNACAO_PROAD", "AGUARDANDO_UCI", "AGUARDANDO_ELABORACAO_CONTRATO", "EXECUCAO_DIRETA_EMPENHO", "VIGENTE"
   exigeContratoFormal         Boolean        @default(true)
   dataRegistroEmpenho         DateTime?

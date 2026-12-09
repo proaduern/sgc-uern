@@ -3,7 +3,11 @@ import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { isAdminRole } from '@/lib/rbac';
 import { registrarAuditoria } from '@/lib/auditClient';
-import { notificarPcaExecucao, notificarPcaExecucaoConsolidada } from '@/lib/pca-integration-client';
+import {
+  notificarPcaExecucao,
+  notificarPcaExecucaoConsolidada,
+  notificarPcaRecorrente,
+} from '@/lib/pca-integration-client';
 
 export async function GET(
   request: NextRequest,
@@ -464,6 +468,9 @@ export async function PUT(
       // TRAVA T5: propaga qualquer atualização de vigência, valor ou encerramento/rescisão para o PCA
       notificarPcaExecucaoConsolidada(contratoAtualizado.id).catch((e) =>
         console.warn("Aviso ao propagar alteração contratual ao PCA:", e),
+      );
+      notificarPcaRecorrente(contratoAtualizado.id).catch((e) =>
+        console.warn("Aviso ao propagar alteração contratual para Demanda Recorrente do PCA:", e),
       );
     } catch (e) {
       console.warn("Falha silenciosa ao sincronizar formalização do contrato com o PCA:", e);

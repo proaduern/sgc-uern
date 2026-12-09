@@ -309,3 +309,82 @@ export async function notificarPcaExecucao(
     return { sucesso: false, error: err.message };
   }
 }
+
+/**
+ * Notifica o PCA (módulo Demandas Recorrentes) quando um contrato vinculado
+ * é efetivado a partir de um rascunho, atualizado, aditivado, repactuado ou encerrado.
+ */
+export async function notificarPcaRecorrente(
+  contratoId: string,
+  opcoes?: { rascunhoPromovidoId?: string | null },
+): Promise<{ sucesso: boolean; error?: string }> {
+  try {
+    const contrato = await prisma.contrato.findUnique({
+      where: { id: contratoId },
+      include: {
+        fornecedor: { select: { razaoSocial: true, cnpj: true } },
+      },
+    });
+    if (!contrato) return { sucesso: false, error: 'Contrato não encontrado.' };
+    if (!contrato.pcaRecorrenteId && !opcoes?.rascunhoPromovidoId) {
+      return { sucesso: true };
+    }
+
+    const diffMs = contrato.vigenciaFim.getTime() - contrato.vigenciaInicio.getTime();
+    const diffAnos = Math.max(1, Math.round(diffMs / (1000 * 60 * 60 * 24 * 365)));
+    const anosBase =
+      contrato.anosVigencia && contrato.anosVigencia > 0 ? contrato.anosVigencia : diffAnos;
+    const valorAtual = contrato.valorAtualizado || contrato.valorGlobal || 0;
+    const valorAnualizado =
+      anosBase > 0 ? Math.round((valorAtual / anosBase) * 100) / 100 : valorAtual;
+
+    const pcaBaseUrl = (
+      process.env.PCA_API_URL ||
+      process.env.NEXT_PUBLIC_PCA_URL ||
+      'https://pca-uern.vercel.app'
+    ).replace(/\/$/, '');
+    const serviceKey =
+      process.env.PROAD_SERVICE_KEY || 'proad_interop_internal_service_key_2026_uern';
+
+    const response = await fetch(`${pcaBaseUrl}/api/integracao/sgc/sincronizar-recorrente`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${serviceKey}`,
+      },
+      body: JSON.stringify({
+        contratoId: contrato.id,
+        rascunhoPromovidoId: opcoes?.rascunhoPromovidoId || null,
+        pcaRecorrenteId: contrato.pcaRecorrenteId || null,
+        numeroContrato:
+          contrato.numeroContrato ||
+          (contrato.numeroEmpenho
+            ? `NE ${contrato.numeroEmpenho}`
+            : `Contrato s/n (${contrato.processoSeiMae})`),
+        processoSeiMae: contrato.processoSeiMae,
+        fornecedorNome: contrato.fornecedor.razaoSocial,
+        fornecedorCnpj: contrato.fornecedor.cnpj,
+        statusContrato: contrato.status,
+        vigenciaInicio: contrato.vigenciaInicio.toISOString(),
+        vigenciaFim: contrato.vigenciaFim.toISOString(),
+        valorGlobal: contrato.valorGlobal,
+        valorAtualizado: valorAtual,
+        valorAnualizado,
+        anosVigenciaAcumulados: diffAnos,
+        atingiraLimiteDecenal: diffAnos >= 10,
+        atualizadoEm: new Date().toISOString(),
+      }),
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      console.warn('[Interop SGC -> PCA Recorrente] Falha:', errData);
+      return { sucesso: false, error: errData.error || response.statusText };
+    }
+
+    return { sucesso: true };
+  } catch (err: any) {
+    console.warn('[Interop SGC -> PCA Recorrente] Aviso:', err?.message || err);
+    return { sucesso: false, error: err?.message || 'Erro de rede' };
+  }
+}

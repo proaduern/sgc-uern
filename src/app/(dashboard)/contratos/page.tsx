@@ -24,6 +24,8 @@ import {
   Edit3,
   Sparkles,
   Trash2,
+  Repeat,
+  Users,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import UploadInteligenteContratoModal from '@/components/contratos/UploadInteligenteContratoModal';
@@ -33,6 +35,7 @@ export default function ContratosPage() {
   const [rascunhos, setRascunhos] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [rascunhoSearch, setRascunhoSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showImportModal, setShowImportModal] = useState(false);
   const [showUploadPdfModal, setShowUploadPdfModal] = useState(false);
@@ -263,51 +266,134 @@ export default function ContratosPage() {
       </div>
 
       {/* SEÇÃO DE RASCUNHOS EM ANDAMENTO (Exclusivo Administrador PROAD) */}
-      {currentUser?.isAdmin && rascunhos.length > 0 && (
+      {currentUser?.isAdmin && rascunhos.length > 0 && (() => {
+        const qRasc = rascunhoSearch.trim().toLowerCase();
+        const rascunhosFiltrados = qRasc
+          ? rascunhos.filter((r) => {
+              const dados = r.dados || {};
+              const hay = [
+                r.tituloIdentificador,
+                r.numeroContrato,
+                r.processoSei,
+                r.objeto,
+                dados?.fornecedorNovo?.razaoSocial,
+                dados?.fornecedorNovo?.cnpj,
+                dados?.pcaRecorrenteTitulo,
+              ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+              return hay.includes(qRasc);
+            })
+          : rascunhos;
+
+        return (
         <div className="bg-gradient-to-r from-amber-50/90 via-orange-50/70 to-amber-50/90 border border-amber-300 rounded-2xl p-5 shadow-sm space-y-3 animate-in fade-in">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center space-x-2.5">
               <div className="p-1.5 bg-amber-200/80 text-amber-800 rounded-lg">
                 <Bookmark className="w-4 h-4" />
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-800">
-                  Rascunhos em Andamento ({rascunhos.length})
+                  Rascunhos em Andamento ({rascunhosFiltrados.length}{qRasc ? ` de ${rascunhos.length}` : ''})
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Cadastros parciais salvos no banco de dados. Você pode continuar o preenchimento a qualquer momento.
+                  Cadastros parciais salvos no banco de dados. Você pode revisar, vincular ao PCA e continuar o preenchimento a qualquer momento.
                 </p>
               </div>
             </div>
+            {rascunhos.length > 4 && (
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={rascunhoSearch}
+                  onChange={(e) => setRascunhoSearch(e.target.value)}
+                  placeholder="Filtrar rascunhos (nº, empresa, SEI, objeto)..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-white border border-amber-300 rounded-xl text-xs outline-none focus:border-amber-600"
+                />
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
-            {rascunhos.map((r) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1 max-h-[540px] overflow-y-auto pr-1">
+            {rascunhosFiltrados.map((r) => {
+              const dados = r.dados || {};
+              const fornecedorNome = dados?.fornecedorNovo?.razaoSocial || '';
+              const valorGlobalNum = Number(dados?.valorGlobal);
+              const valorAnualNum = Number(dados?.valorAnual);
+              const temValor = dados?.valorGlobal !== undefined && dados?.valorGlobal !== '' && !isNaN(valorGlobalNum);
+              const qtdFiscais = Array.isArray(dados?.responsaveisPlanejados) ? dados.responsaveisPlanejados.length : 0;
+              const qtdFiscaisVinculados = Array.isArray(dados?.responsaveisPlanejados)
+                ? dados.responsaveisPlanejados.filter((f: any) => f.userId).length
+                : 0;
+              const fmtData = (iso?: string) => {
+                if (!iso) return '';
+                const p = String(iso).slice(0, 10).split('-');
+                return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : iso;
+              };
+
+              return (
               <div
                 key={r.id}
                 className="bg-white/95 border border-amber-200 rounded-xl p-3.5 flex flex-col justify-between space-y-2.5 shadow-sm hover:border-amber-400 transition-all"
               >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs text-slate-800 line-clamp-1">
+                <div className="space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-bold text-xs text-slate-800 line-clamp-1" title={r.tituloIdentificador || ''}>
                       {r.tituloIdentificador || 'Rascunho de Contrato'}
                     </span>
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-[10px] text-slate-400 shrink-0">
                       {r.updatedAt
-                        ? `${new Date(r.updatedAt).toLocaleDateString('pt-BR')} ${new Date(r.updatedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+                        ? new Date(r.updatedAt).toLocaleDateString('pt-BR')
                         : ''}
                     </span>
                   </div>
+                  {dados?.pcaRecorrenteId && (
+                    <div className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
+                      <Repeat className="w-3 h-3" />
+                      <span className="truncate max-w-[200px]" title={dados.pcaRecorrenteTitulo || ''}>
+                        Recorrente PCA: {dados.pcaRecorrenteTitulo || 'Vinculado'}
+                      </span>
+                    </div>
+                  )}
+                  {fornecedorNome && (
+                    <p className="text-[11px] font-semibold text-slate-700 truncate" title={fornecedorNome}>
+                      {fornecedorNome}
+                    </p>
+                  )}
                   {r.objeto && (
-                    <p className="text-[11px] text-slate-600 line-clamp-2 mt-1">
+                    <p className="text-[11px] text-slate-600 line-clamp-2">
                       {r.objeto}
                     </p>
                   )}
-                  {r.processoSei && (
-                    <p className="text-[10px] text-slate-400 mt-1 font-mono">
-                      SEI: {r.processoSei}
-                    </p>
-                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[10px] text-slate-500">
+                    {r.processoSei && <span className="font-mono text-blue-700">SEI: {r.processoSei}</span>}
+                    {dados?.vigenciaInicio && dados?.vigenciaFim && (
+                      <span>
+                        Vig.: {fmtData(dados.vigenciaInicio)} a <strong>{fmtData(dados.vigenciaFim)}</strong>
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5 text-[10px]">
+                    {temValor && (
+                      <span className="font-bold text-slate-800">
+                        {valorGlobalNum === 0
+                          ? 'Sem ônus (Cessão de Uso)'
+                          : `Total: ${valorGlobalNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`}
+                        {valorGlobalNum > 0 && !isNaN(valorAnualNum) && valorAnualNum > 0 && valorAnualNum !== valorGlobalNum
+                          ? ` • Anual: ${valorAnualNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`
+                          : ''}
+                      </span>
+                    )}
+                    {qtdFiscais > 0 && (
+                      <span className="inline-flex items-center space-x-1 text-slate-600 bg-slate-100 px-1.5 py-0.5 rounded font-semibold">
+                        <Users className="w-3 h-3 text-slate-500" />
+                        <span>{qtdFiscais} fiscais ({qtdFiscaisVinculados} SGC)</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex items-center justify-end space-x-2 pt-2 border-t border-slate-100">
@@ -327,10 +413,12 @@ export default function ContratosPage() {
                   </Link>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Filters and Search */}
       <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-col md:flex-row gap-3 items-center justify-between">
@@ -424,8 +512,17 @@ export default function ContratosPage() {
                             : `Empenho nº ${c.numeroEmpenho || 'S/N'}`}
                         </div>
                         {c.empenhoSubstituiContrato && (
-                          <span className="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-100 font-semibold">
+                          <span className="text-[10px] text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-100 font-semibold block w-fit mt-0.5">
                             Empenho substitui contrato
+                          </span>
+                        )}
+                        {c.pcaRecorrenteId && (
+                          <span
+                            className="inline-flex items-center space-x-1 text-[10px] text-indigo-800 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 font-bold mt-1"
+                            title={`Vinculado à Demanda Recorrente do PCA: ${c.pcaRecorrenteTitulo || ''}`}
+                          >
+                            <Repeat className="w-3 h-3" />
+                            <span>Recorrente PCA</span>
                           </span>
                         )}
                       </td>

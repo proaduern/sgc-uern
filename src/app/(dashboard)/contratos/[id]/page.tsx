@@ -32,6 +32,7 @@ import {
   Landmark,
   History,
   CreditCard,
+  Repeat,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import PlanilhaCustosModal from '@/components/contratos/PlanilhaCustosModal';
@@ -238,6 +239,15 @@ export default function DetalhesContratoPage() {
               >
                 {contrato.status}
               </span>
+              {contrato.pcaRecorrenteId && (
+                <span
+                  className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200"
+                  title={`Vinculado à Demanda Recorrente do PCA (${contrato.pcaRecorrenteCategoria || 'Serviço Recorrente'})`}
+                >
+                  <Repeat className="w-3 h-3" />
+                  <span>Recorrente PCA: {contrato.pcaRecorrenteTitulo || 'Vinculado'}</span>
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 font-mono mt-0.5">
               Processo SEI: {contrato.processoSeiMae} • {contrato.licitacaoProcedimento}

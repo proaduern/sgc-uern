@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
+import { isAdminRole } from '@/lib/rbac';
 
 export async function GET(
   request: NextRequest,
@@ -12,7 +13,7 @@ export async function GET(
 
     const { id } = await params;
     const rascunho = await prisma.contratoRascunho.findFirst({
-      where: { id, usuarioId: session.id },
+      where: isAdminRole(session.role) ? { id } : { id, usuarioId: session.id },
     });
 
     if (!rascunho) {
@@ -35,7 +36,7 @@ export async function DELETE(
 
     const { id } = await params;
     const existing = await prisma.contratoRascunho.findFirst({
-      where: { id, usuarioId: session.id },
+      where: isAdminRole(session.role) ? { id } : { id, usuarioId: session.id },
     });
 
     if (!existing) {

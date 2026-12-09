@@ -33,7 +33,9 @@ import {
   Clock,
   Calculator,
   Landmark,
-  ShieldCheck
+  ShieldCheck,
+  Users,
+  Repeat
 } from 'lucide-react';
 import UploadInteligenteContratoModal from '@/components/contratos/UploadInteligenteContratoModal';
 
@@ -58,6 +60,13 @@ function NovoContratoForm() {
   const pcaConsolidacaoParam = searchParams.get('consolidacaoId') || '';
   const pcaAnoParam = Number(searchParams.get('pcaAno') || '2027') || 2027;
   const [fornecedores, setFornecedores] = useState<any[]>([]);
+  const [usuariosSgc, setUsuariosSgc] = useState<Array<{
+    id: string;
+    nome: string;
+    email: string;
+    matricula?: string | null;
+    ativo?: boolean;
+  }>>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showUploadPdfModal, setShowUploadPdfModal] = useState(false);
@@ -108,6 +117,7 @@ function NovoContratoForm() {
   const [empenhoSubstituiContrato, setEmpenhoSubstituiContrato] = useState(false);
   const [processoSeiMae, setProcessoSeiMae] = useState('');
   const [licitacaoProcedimento, setLicitacaoProcedimento] = useState('');
+  const [ultimoProcedimentoAtualizacao, setUltimoProcedimentoAtualizacao] = useState('');
   const [objeto, setObjeto] = useState('');
 
   // Vigência & Classificação
@@ -115,7 +125,28 @@ function NovoContratoForm() {
   const [vigenciaFim, setVigenciaFim] = useState('');
   const [anosVigencia, setAnosVigencia] = useState(1);
   const [valorGlobal, setValorGlobal] = useState('');
+  const [valorAnual, setValorAnual] = useState('');
   const [tipoVigencia, setTipoVigencia] = useState('NAO_CONTINUADO');
+
+  // Equipe de Gestão e Fiscalização planejada no rascunho
+  const [responsaveisPlanejados, setResponsaveisPlanejados] = useState<Array<{
+    tipoAtuacao: 'GESTOR' | 'SUPLENTE' | 'FISCAL_ADMINISTRATIVO' | 'FISCAL_TECNICO' | 'FISCAL_SETORIAL';
+    nomeInformado: string;
+    telefone?: string;
+    campusSetor?: string;
+    numeroAtoDesignacao?: string;
+    idSeiAtoDesignacao?: string;
+    userId?: string | null;
+    userEmail?: string | null;
+    observacao?: string;
+  }>>([]);
+  const [observacoesRascunho, setObservacoesRascunho] = useState('');
+  const [pcaRecorrenteVinculo, setPcaRecorrenteVinculo] = useState<{
+    id: string;
+    titulo: string;
+    categoria?: string | null;
+    unidade?: string | null;
+  } | null>(null);
   const [portariaContinuadosRef, setPortariaContinuadosRef] = useState('');
   const [portariaContinuadosIdSei, setPortariaContinuadosIdSei] = useState('');
   const [portariaContinuadosUrl, setPortariaContinuadosUrl] = useState('');
@@ -267,17 +298,59 @@ function NovoContratoForm() {
     if (id) setRascunhoId(id);
     if (dados.fornecedorId !== undefined) setFornecedorId(dados.fornecedorId || '');
     if (dados.isNovoFornecedor !== undefined) setIsNovoFornecedor(!!dados.isNovoFornecedor);
-    if (dados.fornecedorNovo) setFornecedorNovo(dados.fornecedorNovo);
+    if (dados.fornecedorNovo) {
+      setFornecedorNovo((prev) => ({ ...prev, ...dados.fornecedorNovo }));
+    }
     if (dados.numeroContrato !== undefined) setNumeroContrato(dados.numeroContrato || '');
     if (dados.numeroEmpenho !== undefined) setNumeroEmpenho(dados.numeroEmpenho || '');
     if (dados.empenhoSubstituiContrato !== undefined) setEmpenhoSubstituiContrato(!!dados.empenhoSubstituiContrato);
     if (dados.processoSeiMae !== undefined) setProcessoSeiMae(dados.processoSeiMae || '');
     if (dados.licitacaoProcedimento !== undefined) setLicitacaoProcedimento(dados.licitacaoProcedimento || '');
+    if (dados.ultimoProcedimentoAtualizacao !== undefined) {
+      setUltimoProcedimentoAtualizacao(dados.ultimoProcedimentoAtualizacao || '');
+    }
     if (dados.objeto !== undefined) setObjeto(dados.objeto || '');
     if (dados.vigenciaInicio !== undefined) setVigenciaInicio(dados.vigenciaInicio || '');
     if (dados.vigenciaFim !== undefined) setVigenciaFim(dados.vigenciaFim || '');
-    if (dados.anosVigencia !== undefined) setAnosVigencia(Number(dados.anosVigencia) || 1);
-    if (dados.valorGlobal !== undefined) setValorGlobal(dados.valorGlobal || '');
+    const anosCarregados = dados.anosVigencia !== undefined ? Math.max(1, Number(dados.anosVigencia) || 1) : 1;
+    if (dados.anosVigencia !== undefined) setAnosVigencia(anosCarregados);
+    if (dados.valorGlobal !== undefined) {
+      const vgStr = dados.valorGlobal === null ? '' : String(dados.valorGlobal);
+      setValorGlobal(vgStr);
+      if (dados.valorAnual !== undefined && dados.valorAnual !== null && String(dados.valorAnual).trim() !== '') {
+        setValorAnual(String(dados.valorAnual));
+      } else if (vgStr.trim() !== '' && !isNaN(parseFloat(vgStr))) {
+        setValorAnual((parseFloat(vgStr) / anosCarregados).toFixed(2));
+      }
+    } else if (dados.valorAnual !== undefined) {
+      setValorAnual(String(dados.valorAnual || ''));
+    }
+    if (Array.isArray(dados.responsaveisPlanejados)) {
+      setResponsaveisPlanejados(dados.responsaveisPlanejados);
+    }
+    if (dados.observacoesRascunho !== undefined) {
+      setObservacoesRascunho(dados.observacoesRascunho || '');
+    }
+    if (dados.pcaRecorrenteId) {
+      setPcaRecorrenteVinculo({
+        id: String(dados.pcaRecorrenteId),
+        titulo: String(dados.pcaRecorrenteTitulo || 'Demanda Recorrente PCA'),
+        categoria: dados.pcaRecorrenteCategoria || null,
+        unidade: dados.pcaRecorrenteUnidade || null,
+      });
+    } else if (dados.pcaRecorrenteVinculo?.id) {
+      setPcaRecorrenteVinculo(dados.pcaRecorrenteVinculo);
+    }
+    if (dados.semVinculoPca !== undefined) setSemVinculoPca(!!dados.semVinculoPca);
+    if (dados.pcaJustificativaSemVinculo !== undefined) {
+      setPcaJustificativaSemVinculo(dados.pcaJustificativaSemVinculo || '');
+    }
+    if (dados.origemPcaConsolidacaoId !== undefined) {
+      setOrigemPcaConsolidacaoId(dados.origemPcaConsolidacaoId || '');
+    }
+    if (dados.pcaAnoSelecao !== undefined) {
+      setPcaAnoSelecao(Number(dados.pcaAnoSelecao) || 2027);
+    }
     if (dados.tipoVigencia !== undefined) setTipoVigencia(dados.tipoVigencia || 'NAO_CONTINUADO');
     if (dados.portariaContinuadosRef !== undefined) setPortariaContinuadosRef(dados.portariaContinuadosRef || '');
     if (dados.portariaContinuadosIdSei !== undefined) setPortariaContinuadosIdSei(dados.portariaContinuadosIdSei || '');
@@ -349,11 +422,27 @@ function NovoContratoForm() {
           empenhoSubstituiContrato,
           processoSeiMae,
           licitacaoProcedimento,
+          ultimoProcedimentoAtualizacao,
           objeto,
           vigenciaInicio,
           vigenciaFim,
           anosVigencia,
           valorGlobal,
+          valorAnual,
+          responsaveisPlanejados,
+          observacoesRascunho,
+          semVinculoPca,
+          pcaJustificativaSemVinculo,
+          origemPcaConsolidacaoId,
+          pcaAnoSelecao,
+          ...(pcaRecorrenteVinculo
+            ? {
+                pcaRecorrenteId: pcaRecorrenteVinculo.id,
+                pcaRecorrenteTitulo: pcaRecorrenteVinculo.titulo,
+                pcaRecorrenteCategoria: pcaRecorrenteVinculo.categoria || null,
+                pcaRecorrenteUnidade: pcaRecorrenteVinculo.unidade || null,
+              }
+            : {}),
           tipoVigencia,
           portariaContinuadosRef,
           portariaContinuadosIdSei,
@@ -423,6 +512,15 @@ function NovoContratoForm() {
         if (d.fornecedores) setFornecedores(d.fornecedores);
       })
       .catch(console.error);
+
+    fetch('/api/usuarios')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && Array.isArray(d.usuarios)) {
+          setUsuariosSgc(d.usuarios.filter((u: any) => u.ativo !== false));
+        }
+      })
+      .catch(() => {});
 
     // Verificar se há rascunho específico solicitado na URL
     if (rascunhoParam) {
@@ -1010,11 +1108,18 @@ function NovoContratoForm() {
         empenhoSubstituiContrato,
         processoSeiMae,
         licitacaoProcedimento,
+        ultimoProcedimentoAtualizacao: ultimoProcedimentoAtualizacao || null,
         objeto,
         vigenciaInicio,
         vigenciaFim,
         anosVigencia,
         valorGlobal,
+        rascunhoId: rascunhoId || null,
+        responsaveisPlanejados: responsaveisPlanejados.filter((r) => r.userId),
+        pcaRecorrenteId: pcaRecorrenteVinculo?.id || null,
+        pcaRecorrenteTitulo: pcaRecorrenteVinculo?.titulo || null,
+        pcaRecorrenteCategoria: pcaRecorrenteVinculo?.categoria || null,
+        pcaRecorrenteUnidade: pcaRecorrenteVinculo?.unidade || null,
         tipoVigencia,
         portariaContinuadosRef,
         portariaContinuadosIdSei,
@@ -1079,15 +1184,6 @@ function NovoContratoForm() {
 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Falha ao cadastrar contrato.');
-
-      // Se havia um rascunho ativo, excluir após criação bem-sucedida do contrato
-      if (rascunhoId) {
-        try {
-          await fetch(`/api/contratos/rascunhos/${rascunhoId}`, { method: 'DELETE' });
-        } catch (e) {
-          console.error('Falha ao limpar rascunho:', e);
-        }
-      }
 
       router.push('/contratos');
       router.refresh();
@@ -1203,6 +1299,39 @@ function NovoContratoForm() {
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Restaurar Rascunho</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Banner de Vínculo com Demanda Recorrente do PCA */}
+      {pcaRecorrenteVinculo && (
+        <div className="p-4 rounded-xl bg-gradient-to-r from-indigo-50 via-purple-50 to-indigo-50 border border-indigo-200 text-indigo-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-sm">
+          <div className="flex items-start space-x-2.5">
+            <Repeat className="w-4 h-4 text-indigo-700 flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-indigo-950">
+                Vinculado à Demanda Recorrente do PCA: {pcaRecorrenteVinculo.titulo}
+              </p>
+              <p className="text-[11px] text-indigo-800 mt-0.5">
+                {pcaRecorrenteVinculo.categoria ? `Categoria: ${pcaRecorrenteVinculo.categoria} • ` : ''}
+                {pcaRecorrenteVinculo.unidade ? `Unidade: ${pcaRecorrenteVinculo.unidade} • ` : ''}
+                Ao efetivar este rascunho em contrato ativo, o vínculo no PCA será promovido e sincronizado automaticamente.
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 font-bold text-[10px] uppercase shrink-0 self-start sm:self-auto">
+            Ponte PCA ↔ SGC Ativa
+          </span>
+        </div>
+      )}
+
+      {/* Banner de Observações de Importação do Rascunho */}
+      {observacoesRascunho && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start space-x-2.5">
+          <Info className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+          <div>
+            <span className="font-bold block">Observações do Rascunho (Planilha Geral):</span>
+            <p className="text-[11px] text-amber-800 mt-0.5 whitespace-pre-line">{observacoesRascunho}</p>
           </div>
         </div>
       )}
@@ -1434,13 +1563,13 @@ function NovoContratoForm() {
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Número do Empenho
+                Número do Empenho <span className="text-slate-400 font-normal">(Opcional)</span>
               </label>
               <input
                 type="text"
                 value={numeroEmpenho}
                 onChange={(e) => setNumeroEmpenho(e.target.value)}
-                placeholder="Ex: 2026NE000124"
+                placeholder="Opcional — Ex: 2026NE000124"
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600 font-mono"
               />
             </div>
@@ -1467,17 +1596,31 @@ function NovoContratoForm() {
           </div>
 
           {!empenhoSubstituiContrato && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Número do Contrato
-              </label>
-              <input
-                type="text"
-                value={numeroContrato}
-                onChange={(e) => setNumeroContrato(e.target.value)}
-                placeholder="Ex: 012/2026"
-                className="w-full md:w-1/3 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600 font-mono"
-              />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Número do Contrato
+                </label>
+                <input
+                  type="text"
+                  value={numeroContrato}
+                  onChange={(e) => setNumeroContrato(e.target.value)}
+                  placeholder="Ex: 012/2026"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Último Procedimento / Termo Aditivo Atual <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={ultimoProcedimentoAtualizacao}
+                  onChange={(e) => setUltimoProcedimentoAtualizacao(e.target.value)}
+                  placeholder="Ex: 2º Termo Aditivo de Prorrogação"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600"
+                />
+              </div>
             </div>
           )}
 
@@ -1660,7 +1803,7 @@ function NovoContratoForm() {
             <span>3. Vigência, Valores e Classificação Normativa</span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Início da Vigência *</label>
               <input
@@ -1682,7 +1825,11 @@ function NovoContratoForm() {
                   }
                   setVigenciaInicio(val);
                   if (val && vigenciaFim) {
-                    setAnosVigencia(calcularAnosPorDatas(val, vigenciaFim));
+                    const novosAnos = calcularAnosPorDatas(val, vigenciaFim);
+                    setAnosVigencia(novosAnos);
+                    if (valorGlobal !== '' && !isNaN(parseFloat(valorGlobal))) {
+                      setValorAnual((parseFloat(valorGlobal) / novosAnos).toFixed(2));
+                    }
                   }
                 }}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600"
@@ -1710,7 +1857,11 @@ function NovoContratoForm() {
                   }
                   setVigenciaFim(val);
                   if (vigenciaInicio && val) {
-                    setAnosVigencia(calcularAnosPorDatas(vigenciaInicio, val));
+                    const novosAnos = calcularAnosPorDatas(vigenciaInicio, val);
+                    setAnosVigencia(novosAnos);
+                    if (valorGlobal !== '' && !isNaN(parseFloat(valorGlobal))) {
+                      setValorAnual((parseFloat(valorGlobal) / novosAnos).toFixed(2));
+                    }
                   }
                 }}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600"
@@ -1721,30 +1872,36 @@ function NovoContratoForm() {
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-semibold text-slate-700">Duração (Anos) *</label>
                 <span className="text-[10px] text-blue-700 font-bold bg-blue-50 px-1.5 py-0.5 rounded">
-                  {anosVigencia * 12} meses
+                  {anosVigencia * 12}m
                 </span>
               </div>
               <select
                 value={anosVigencia}
-                onChange={(e) => setAnosVigencia(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                onChange={(e) => {
+                  const novosAnos = Math.max(1, parseInt(e.target.value, 10) || 1);
+                  setAnosVigencia(novosAnos);
+                  if (valorGlobal !== '' && !isNaN(parseFloat(valorGlobal))) {
+                    setValorAnual((parseFloat(valorGlobal) / novosAnos).toFixed(2));
+                  }
+                }}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600 font-bold text-slate-800"
               >
-                <option value={1}>1 ano (12 meses - Não Plurianual)</option>
-                <option value={2}>2 anos (24 meses - Plurianual)</option>
-                <option value={3}>3 anos (36 meses - Plurianual)</option>
-                <option value={4}>4 anos (48 meses - Plurianual)</option>
-                <option value={5}>5 anos (60 meses - Plurianual)</option>
-                <option value={6}>6 anos (72 meses - Plurianual)</option>
-                <option value={7}>7 anos (84 meses - Plurianual)</option>
-                <option value={8}>8 anos (96 meses - Plurianual)</option>
-                <option value={9}>9 anos (108 meses - Plurianual)</option>
-                <option value={10}>10 anos (120 meses - Limite Legal IN 01/2026)</option>
+                <option value={1}>1 ano (12 meses)</option>
+                <option value={2}>2 anos (24 meses)</option>
+                <option value={3}>3 anos (36 meses)</option>
+                <option value={4}>4 anos (48 meses)</option>
+                <option value={5}>5 anos (60 meses)</option>
+                <option value={6}>6 anos (72 meses)</option>
+                <option value={7}>7 anos (84 meses)</option>
+                <option value={8}>8 anos (96 meses)</option>
+                <option value={9}>9 anos (108 meses)</option>
+                <option value={10}>10 anos (120 meses)</option>
               </select>
             </div>
 
             <div>
               <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-slate-700">Valor Global (R$) *</label>
+                <label className="block text-xs font-semibold text-slate-700">Valor Total (R$) *</label>
                 {totaisConsolidados.global > 0 && (
                   <button
                     type="button"
@@ -1759,11 +1916,42 @@ function NovoContratoForm() {
               <input
                 type="number"
                 step="0.01"
+                min="0"
                 required
                 value={valorGlobal}
-                onChange={(e) => setValorGlobal(e.target.value)}
-                placeholder="0,00"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setValorGlobal(v);
+                  if (v !== '' && !isNaN(parseFloat(v))) {
+                    setValorAnual((parseFloat(v) / Math.max(1, anosVigencia)).toFixed(2));
+                  } else {
+                    setValorAnual('');
+                  }
+                }}
+                placeholder="0,00 (0 p/ Cessão)"
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:border-blue-600 font-semibold"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">Valor Anual (R$)</label>
+                <span className="text-[10px] text-emerald-700 font-semibold">Total ÷ {anosVigencia}a</span>
+              </div>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={valorAnual}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setValorAnual(v);
+                  if (v !== '' && !isNaN(parseFloat(v))) {
+                    setValorGlobal((parseFloat(v) * Math.max(1, anosVigencia)).toFixed(2));
+                  }
+                }}
+                placeholder="0,00"
+                className="w-full px-3 py-2 bg-emerald-50/50 border border-emerald-200 rounded-xl text-xs outline-none focus:border-emerald-600 font-semibold text-emerald-950"
               />
             </div>
           </div>
@@ -1979,6 +2167,177 @@ function NovoContratoForm() {
               <option value="PERIODO_VARIAVEL">Por Período / Recorte Variável</option>
             </select>
           </div>
+        </div>
+
+        {/* SEÇÃO 3B: EQUIPE DE GESTÃO E FISCALIZAÇÃO (DO RASCUNHO) */}
+        <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center space-x-2 text-sm font-bold text-slate-800">
+              <Users className="w-4 h-4 text-blue-700" />
+              <span>3B. Equipe de Gestão e Fiscalização ({responsaveisPlanejados.length})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setResponsaveisPlanejados((prev) => [
+                  ...prev,
+                  {
+                    tipoAtuacao: 'FISCAL_TECNICO',
+                    nomeInformado: '',
+                    campusSetor: '',
+                    numeroAtoDesignacao: prev[0]?.numeroAtoDesignacao || '',
+                    idSeiAtoDesignacao: prev[0]?.idSeiAtoDesignacao || '',
+                    userId: null,
+                  },
+                ])
+              }
+              className="inline-flex items-center space-x-1 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-semibold rounded-lg transition-colors cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Adicionar Gestor / Fiscal</span>
+            </button>
+          </div>
+
+          <p className="text-[11px] text-slate-500">
+            Os fiscais vinculados a um usuário ativo do SGC serão designados automaticamente ao salvar o contrato. Fiscais ainda sem cadastro no SGC permanecem registrados no rascunho para conferência e vinculação posterior.
+          </p>
+
+          {responsaveisPlanejados.length === 0 ? (
+            <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 text-center text-xs text-slate-500">
+              Nenhum gestor ou fiscal adicionado neste rascunho ainda. Clique em <strong>Adicionar Gestor / Fiscal</strong> para incluir.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {responsaveisPlanejados.map((resp, idx) => {
+                const vinculado = Boolean(resp.userId);
+                return (
+                  <div
+                    key={idx}
+                    className={`p-3 rounded-xl border grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end ${
+                      vinculado
+                        ? 'bg-emerald-50/40 border-emerald-200'
+                        : 'bg-amber-50/40 border-amber-200'
+                    }`}
+                  >
+                    <div className="md:col-span-2">
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">Papel</label>
+                      <select
+                        value={resp.tipoAtuacao}
+                        onChange={(e) => {
+                          const val = e.target.value as any;
+                          setResponsaveisPlanejados((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, tipoAtuacao: val } : item))
+                          );
+                        }}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-semibold"
+                      >
+                        <option value="GESTOR">Gestor</option>
+                        <option value="SUPLENTE">Suplente</option>
+                        <option value="FISCAL_ADMINISTRATIVO">Fiscal Adm.</option>
+                        <option value="FISCAL_TECNICO">Fiscal Técnico</option>
+                        <option value="FISCAL_SETORIAL">Fiscal Setorial</option>
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-3">
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                        Nome na Planilha / Ato {resp.campusSetor ? `(${resp.campusSetor})` : ''}
+                      </label>
+                      <input
+                        type="text"
+                        value={resp.nomeInformado}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setResponsaveisPlanejados((prev) =>
+                            prev.map((item, i) => (i === idx ? { ...item, nomeInformado: val } : item))
+                          );
+                        }}
+                        placeholder="Nome completo"
+                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px]"
+                      />
+                    </div>
+
+                    <div className="md:col-span-4">
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-[10px] font-bold text-slate-600">Usuário no SGC</label>
+                        <span
+                          className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                            vinculado
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {vinculado ? 'Vinculado' : 'Sem conta SGC'}
+                        </span>
+                      </div>
+                      <select
+                        value={resp.userId || ''}
+                        onChange={(e) => {
+                          const uid = e.target.value || null;
+                          const uObj = usuariosSgc.find((u) => u.id === uid);
+                          setResponsaveisPlanejados((prev) =>
+                            prev.map((item, i) =>
+                              i === idx
+                                ? {
+                                    ...item,
+                                    userId: uid,
+                                    userEmail: uObj?.email || null,
+                                    nomeInformado: item.nomeInformado || uObj?.nome || '',
+                                  }
+                                : item
+                            )
+                          );
+                        }}
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px]"
+                      >
+                        <option value="">— Não vinculado (manter nominal no rascunho) —</option>
+                        {usuariosSgc.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.nome} ({u.email})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="md:col-span-2">
+                      <label className="block text-[10px] font-bold text-slate-600 mb-1">Ato / ID SEI</label>
+                      <input
+                        type="text"
+                        value={
+                          [resp.numeroAtoDesignacao, resp.idSeiAtoDesignacao ? `SEI ${resp.idSeiAtoDesignacao}` : '']
+                            .filter(Boolean)
+                            .join(' • ')
+                        }
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setResponsaveisPlanejados((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, numeroAtoDesignacao: val, idSeiAtoDesignacao: '' } : item
+                            )
+                          );
+                        }}
+                        placeholder="Ex: Portaria nº..."
+                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] font-mono"
+                      />
+                    </div>
+
+                    <div className="md:col-span-1 flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setResponsaveisPlanejados((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        title="Remover responsável"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* SEÇÃO 4: REAJUSTE, ÍNDICES & DATA-BASE */}

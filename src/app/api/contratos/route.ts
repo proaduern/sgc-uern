@@ -3,7 +3,10 @@ import prisma from '@/lib/prisma';
 import { getSession } from '@/lib/auth';
 import { isAdminRole } from '@/lib/rbac';
 import { registrarAuditoria } from '@/lib/auditClient';
-import { notificarPcaExecucaoConsolidada } from '@/lib/pca-integration-client';
+import {
+  notificarPcaExecucaoConsolidada,
+  notificarPcaRecorrente,
+} from '@/lib/pca-integration-client';
 
 export async function GET(request: NextRequest) {
   try {
@@ -222,10 +225,20 @@ export async function POST(request: NextRequest) {
       pcaCodigoPncp,
       pcaValorPlanejado,
       pcaJustificativaSemVinculo,
+      // Vínculo bidirecional com Demanda Recorrente do PCA + promoção de Rascunho & Fiscais
+      pcaRecorrenteId,
+      pcaRecorrenteTitulo,
+      pcaRecorrenteCategoria,
+      pcaRecorrenteUnidade,
+      ultimoProcedimentoAtualizacao,
+      rascunhoId,
+      responsaveisPlanejados,
     } = body;
 
-    // Validações Essenciais
-    if (!processoSeiMae || !objeto || !vigenciaInicio || !vigenciaFim || !valorGlobal) {
+    // Validações Essenciais (aceita valorGlobal = 0 para Cessões de Uso não onerosas)
+    const valorGlobalInformado =
+      valorGlobal !== undefined && valorGlobal !== null && String(valorGlobal).trim() !== '';
+    if (!processoSeiMae || !objeto || !vigenciaInicio || !vigenciaFim || !valorGlobalInformado) {
       return NextResponse.json(
         { error: 'Processo SEI Mãe, Objeto, Vigência e Valor Global são campos obrigatórios.' },
         { status: 400 }
@@ -311,6 +324,7 @@ export async function POST(request: NextRequest) {
           anosVigencia: anosVigenciaFinal,
           valorGlobal: valorGlobalFloat,
           valorAtualizado: valorGlobalFloat,
+          ultimoProcedimentoAtualizacao: ultimoProcedimentoAtualizacao || null,
           tipoVigencia: tipoVigencia || 'NAO_CONTINUADO',
           portariaContinuadosRef,
           portariaContinuadosIdSei,
@@ -373,8 +387,40 @@ export async function POST(request: NextRequest) {
           pcaJustificativaSemVinculo: pcaJustificativaSemVinculo
             ? String(pcaJustificativaSemVinculo).trim()
             : null,
+          pcaRecorrenteId: pcaRecorrenteId ? String(pcaRecorrenteId).trim() : null,
+          pcaRecorrenteTitulo: pcaRecorrenteTitulo ? String(pcaRecorrenteTitulo).trim() : null,
+          pcaRecorrenteCategoria: pcaRecorrenteCategoria ? String(pcaRecorrenteCategoria).trim() : null,
+          pcaRecorrenteUnidade: pcaRecorrenteUnidade ? String(pcaRecorrenteUnidade).trim() : null,
         },
       });
+
+      // Cadastrar Equipe de Gestão e Fiscalização vinculada a partir do rascunho (quando houver userId válido)
+      if (Array.isArray(responsaveisPlanejados) && responsaveisPlanejados.length > 0) {
+        const rolesValidos = new Set([
+          'GESTOR',
+          'SUPLENTE',
+          'FISCAL_ADMINISTRATIVO',
+          'FISCAL_TECNICO',
+          'FISCAL_SETORIAL',
+        ]);
+        const validos = responsaveisPlanejados.filter(
+          (r: any) => r && r.userId && rolesValidos.has(String(r.papel || r.tipoAtuacao || ''))
+        );
+        if (validos.length > 0) {
+          await tx.contratoResponsavel.createMany({
+            data: validos.map((r: any) => ({
+              contratoId: c.id,
+              userId: String(r.userId),
+              tipoAtuacao: String(r.papel || r.tipoAtuacao) as any,
+              numeroAtoDesignacao: r.numeroAtoDesignacao ? String(r.numeroAtoDesignacao) : null,
+              idSeiAtoDesignacao: r.idSeiAtoDesignacao ? String(r.idSeiAtoDesignacao) : 'A informar',
+              campusSetor: r.campusSetor ? String(r.campusSetor) : null,
+              ativo: true,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      }
 
       // Cadastrar Índices de Reajuste
       if (indices && Array.isArray(indices) && indices.length > 0) {
@@ -508,10 +554,26 @@ export async function POST(request: NextRequest) {
       rota: '/api/contratos',
     });
 
+    // Se veio de um rascunho, remove o rascunho consumido após efetivação bem-sucedida
+    if (rascunhoId) {
+      await prisma.contratoRascunho
+        .deleteMany({ where: { id: String(rascunhoId) } })
+        .catch(() => null);
+    }
+
     // Se o contrato foi vinculado a uma demanda do PCA (Trava T6), notifica o PCA com o snapshot inicial
     if (novoContrato.origemPcaConsolidacaoId) {
       notificarPcaExecucaoConsolidada(novoContrato.id, novoContrato.pcaAnoVinculado ?? undefined).catch((e) =>
         console.warn('[SGC→PCA] Falha ao notificar PCA após cadastro do contrato:', e)
+      );
+    }
+
+    // Se o contrato (ou o rascunho promovido) estava vinculado a uma Demanda Recorrente do PCA, promove automaticamente no PCA
+    if (novoContrato.pcaRecorrenteId || rascunhoId) {
+      notificarPcaRecorrente(novoContrato.id, {
+        rascunhoPromovidoId: rascunhoId ? String(rascunhoId) : null,
+      }).catch((e) =>
+        console.warn('[SGC→PCA Recorrente] Falha ao sincronizar efetivação com o PCA:', e)
       );
     }
 
